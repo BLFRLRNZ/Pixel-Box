@@ -1,6 +1,6 @@
 # Pixel Box
 
-Otto giochi in una console tascabile in stile Game Boy: un'unica pagina web che si installa sul telefono e funziona anche senza connessione.
+Undici giochi in una console tascabile in stile Game Boy: un'unica pagina web che si installa sul telefono e funziona anche senza connessione.
 
 **Gioca:** https://blfrlrnz.github.io/Pixel-Box/
 
@@ -16,6 +16,7 @@ Otto giochi in una console tascabile in stile Game Boy: un'unica pagina web che 
 | Ovetto | Il cucciolo virtuale da accudire: vive anche quando l'app è chiusa |
 | Pixel Kart | Corse sui kart in prospettiva: Gran Premio a punti, gara singola e prova a tempo col fantasma, 6 piste lunghe, 12 oggetti, 6 piloti (2 da sbloccare) |
 | Pixel Saga | Avventura fantasy in un mondo aperto in 3D a pixel: quattro classi di eroe (cavaliere, arciere, furfante, mago), 12 regioni, città con botteghe, locande e bacheche degli incarichi, missioni, dungeon su più livelli con enigmi, guardiani e tesorerie, equipaggiamento leggendario. Si gioca a schermo intero in orizzontale |
+| Incastro | Il rompicapo dei blocchi che cadono: i pezzi si incastrano e le righe piene spariscono. Quattro modi (Maratona, 40 righe, 2 minuti, Scavo), riserva, tre pezzi in arrivo, ombra del pezzo, record per ogni modo |
 
 ## Installarla sul telefono
 
@@ -42,6 +43,19 @@ Premendo SELECT nel menu vedi la versione installata e puoi cercare gli aggiorna
 - **Avversari:** ognuno ha un carattere: chi prende le scorciatoie, chi spinge, chi usa gli oggetti con giudizio.
 - **Opzioni:** gas automatico (A e B usano l'oggetto), musica, vibrazione. Ogni pista ha il suo motivetto, che accelera all'ultimo giro.
 - In basso le frecce colorate del radar mostrano chi ti arriva dietro; un «!» rosso avvisa di un razzo in arrivo.
+
+## Incastro
+
+Il rompicapo dei blocchi che cadono (dalla 2.44): sette pezzi da quattro caselle scendono in un campo largo dieci; li sposti e li ruoti per incastrarli, e ogni riga piena sparisce. Nome, disegni, colori e musica sono originali.
+
+- **Modi:** *Maratona* (senza fine: ogni dieci righe sale il livello, i pezzi scendono più in fretta e il fondo cambia colore), *40 righe* (a tempo), *2 minuti* (più punti che puoi) e *Scavo* (il campo parte con dieci righe di macerie da liberare, a tempo). Ogni modo ha il suo record. Il livello di partenza si sceglie da 1 a 15.
+- **Tasti:** croce a sinistra e destra sposta (tenuta, va a raffica); giù fa scendere svelto; su fa cadere di colpo; A ruota, B ruota al contrario; C mette il pezzo in riserva (una volta per pezzo) o lo scambia con quello in riserva; START pausa.
+- **Col dito sullo schermo:** trascina di lato per spostare, tocca per ruotare, trascina in giù per far scendere, un colpo secco in giù per far cadere, un colpo in su per la riserva.
+- **Punti:** 100, 300, 500 e 800 per una, due, tre o quattro righe insieme, per il livello. Quattro righe sono un «poker»: due poker di fila valgono una volta e mezza. Righe a ogni pezzo fanno «combo». Campo svuotato del tutto: 1500 per il livello. La discesa dà 1 punto a riga, la caduta di colpo 2.
+- **Aiuti:** i tre pezzi in arrivo, l'ombra che mostra dove il pezzo andrà a posarsi (si può spegnere), i pezzi distribuiti a «sacchetti» di sette (mai lunghe attese per la barra). Ogni pezzo ha un colore e un suo segno, così si riconosce anche senza il colore.
+- **Dettagli di gioco:** un pezzo che tocca terra si fissa dopo mezzo secondo; ogni mossa rimanda il blocco, ma non all'infinito. Il tasto giù va ripremuto a ogni pezzo, così il successivo non precipita. Sulla croce a tocco, il pollice che scivola in diagonale non fa cadere il pezzo. Quando il campo è quasi pieno la cornice pulsa di rosso e la musica accelera.
+- **La partita non si perde:** in pausa, uscendo dal gioco o se il telefono chiude l'app, la partita resta salvata e la ritrovi in pausa.
+- Il gioco usa tutto lo schermo alto della console: i tasti sono spiegati nel suo menu invece che sotto lo schermo.
 
 ## Pixel Saga
 
@@ -149,8 +163,8 @@ Una voce a parte nel menu, **VIAGGIO A PASTELLI**: è lo stesso Grande Viaggio (
 
 ## Comandi
 
-Croce direzionale (in Pixel Saga una leva a otto direzioni), A, B, START e SELECT (torna al menu; in Pixel Saga apre la mappa). Sotto lo schermo c'è sempre l'elenco dei tasti del gioco in corso.
-In Pixel Saga c'è anche un terzo tasto, C, per l'abilità della classe.
+Croce direzionale (in Pixel Saga una leva a otto direzioni), A, B, START e SELECT (torna al menu; in Pixel Saga apre la mappa). Sotto lo schermo c'è l'elenco dei tasti del gioco in corso (in Incastro, che usa tutto lo schermo, è nel menu del gioco).
+In Pixel Saga c'è anche un terzo tasto, C, per l'abilità della classe; in Incastro C è la riserva.
 Sul computer: frecce, X = A, Z = B, C = C (V cambia abilità), Invio = START, Esc = SELECT.
 Il pulsante dell'altoparlante in alto a destra cambia il volume: alto, medio, spento.
 Quando il telefono ruota, entra o esce dal tutto schermo, la console si rimisura da sola su quel che si vede davvero (anche in ritardo, se il telefono avvisa tardi) e non lascia mai scorrere la pagina: i tasti disegnati e i tasti toccati restano nello stesso posto.
@@ -159,6 +173,7 @@ Quando il telefono ruota, entra o esce dal tutto schermo, la console si rimisura
 
 - `index.html`: l'app completa, generata dai sorgenti (non modificarla a mano).
 - `src/`: i sorgenti. `shell.html` è la console con i tasti, `sys_core.js` e `sys_main.js` contengono suoni, carattere a pixel, menu e ciclo di gioco, poi c'è un file per ogni gioco (`g_*.js`).
+  Incastro (`g_incastro.js`) disegna alla definizione vera dello schermo: la casella misura un numero intero di punti e tutto il resto (scritte, pannello, cornici) discende da lei, così resta netto su ogni telefono.
   Pixel Kart disegna la pista in prospettiva riga per riga e i kart come piccoli modelli 3D visti da 16 angolazioni.
   Il Grande Viaggio a pastelli (`g_pastelli.js`) è lo stesso gioco con il disegno a pastelli: le sue parti sono in `g_saga.js` (passaggio finale, misure dell'interfaccia), `sg_gl.js` (shader `pastello` e xBR) e `sg_art.js` (lettere disegnate), e si accendono solo in quel mondo.
   Pixel Saga usa WebGL a bassa risoluzione: `sg_gl.js` (shader e matematica 3D), `sg_art.js` (tutta la pixel art, disegnata dal codice), `sg_world.js` (il motore del mondo e l'isola di Lumen: rilievi, regioni, strade, oggetti), `sg_town.js` (kit di architettura: mura, torri, tetti, cupole, ponti, navi), `sg_city.js` (il «geometra» che disegna una città intera da poche righe), `sg_lands.js` (le terre nuove, le città e la Rocca), `sg_nord.js` (i grandi monti del nord e Marmorea, con i suoi gradoni, i colonnati e le cascate), `sg_bosco.js` (l'Albero Madre in rilievo e il Santuario del Bosco col suo sagrato), `sg_santi.js` (gli ingressi a tema degli altri quattro santuari e i portali delle grotte), `sg_decor.js` (l'arredo degli interni: riquadri, muri, pavimenti e le cose piccole), `sg_dun.js` (le mappe dei cinque santuari disegnate a stanze, la loro geometria, i mostri e i guardiani), `sg_deep.js` (i piani profondi: ognuno è descritto da una lista di stanze e un seme, e un generatore ne ricava sempre la stessa mappa), `sg_shop.js` (le botteghe: insegne, bacheche, i riquadri e gli arredi degli interni e la pianta di ogni tipo di stanza, che gira sul motore dei santuari), `sg_jobs.js` (gli incarichi delle bacheche), `sg_class.js` (le quattro classi: statistiche, pose, abilità e le armi come le impugna ognuna), `sg_fauna.js` (gli animali: modellini, specie, chi vive dove e il motore che li fa comparire attorno all'eroe; i loro sprite si disegnano la prima volta che servono, così l'avvio non si allunga), `sg_music.js` (le partiture di tutti i brani, gli strumenti sintetizzati e il lettore che le suona) e `g_saga.js` (il gioco). Il mondo viene costruito all'avvio, in qualche secondo; i pezzi di terreno si caricano sulla scheda grafica solo quando servono.
