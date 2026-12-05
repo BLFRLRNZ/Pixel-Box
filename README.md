@@ -1,6 +1,6 @@
 # Pixel Box
 
-Undici giochi in una console tascabile in stile Game Boy: un'unica pagina web che si installa sul telefono e funziona anche senza connessione.
+Dodici giochi in una console tascabile in stile Game Boy: un'unica pagina web che si installa sul telefono e funziona anche senza connessione.
 
 **Gioca:** https://blfrlrnz.github.io/Pixel-Box/
 
@@ -17,6 +17,7 @@ Undici giochi in una console tascabile in stile Game Boy: un'unica pagina web ch
 | Pixel Kart | Corse sui kart in prospettiva: Gran Premio a punti, gara singola e prova a tempo col fantasma, 6 piste lunghe, 12 oggetti, 6 piloti (2 da sbloccare) |
 | Pixel Saga | Avventura fantasy in un mondo aperto in 3D a pixel: quattro classi di eroe (cavaliere, arciere, furfante, mago), 12 regioni, città con botteghe, locande e bacheche degli incarichi, missioni, dungeon su più livelli con enigmi, guardiani e tesorerie, equipaggiamento leggendario. Si gioca a schermo intero in orizzontale |
 | Incastro | Il rompicapo dei blocchi che cadono: i pezzi si incastrano e le righe piene spariscono. Quattro modi (Maratona, 40 righe, 2 minuti, Scavo), riserva, tre pezzi in arrivo, ombra del pezzo, record per ogni modo |
+| Pixel Drift | Derapate a punti viste dall'alto: due auto inventate con il loro kit da drift, un piazzale e un circuito, moltiplicatori, zone e coni di corda, record e medaglie |
 
 ## Installarla sul telefono
 
@@ -43,6 +44,18 @@ Premendo SELECT nel menu vedi la versione installata e puoi cercare gli aggiorna
 - **Avversari:** ognuno ha un carattere: chi prende le scorciatoie, chi spinge, chi usa gli oggetti con giudizio.
 - **Opzioni:** gas automatico (A e B usano l'oggetto), musica, vibrazione. Ogni pista ha il suo motivetto, che accelera all'ultimo giro.
 - In basso le frecce colorate del radar mostrano chi ti arriva dietro; un «!» rosso avvisa di un razzo in arrivo.
+
+## Pixel Drift
+
+Derapate a punti, viste dall'alto (dalla 2.45). Lo schermo guarda sempre dove l'auto sta andando, così il muso di traverso si vede; la mappa è a pixel e gira sotto l'auto. Auto, coni e alberi sono pile di fette disegnate una sull'altra, che danno il volume senza 3D vero.
+
+- **Le auto** sono due, inventate come i loro nomi, ognuna con il suo kit da drift (parafanghi allargati, lama davanti, minigonne, alettone): la **Kaminari GT**, coupé biturbo pesante e potente, e la **Furetto**, tre porte leggera e nervosa che gira in un fazzoletto. Dieci colori di carrozzeria (ogni auto ricorda il suo) e sette colori di fumo.
+- **Le piste:** *Il Piazzale* (90 secondi a ruota libera su uno spiazzo con coni, bersagli e una mezzaluna a punti) e *L'Anello* (due giri di un circuito di 710 metri, con cordoli, sabbia, muri e coni di corda). In *prova libera* non c'è tempo né record.
+- **Comandi:** la leva sterza (ed è proporzionale); A è il gas, B il freno a mano; la leva tirata dritta indietro frena e poi fa retromarcia; START pausa. Con il *gas automatico* l'auto accelera da sola e sia A sia B sono il freno a mano. Con la tastiera: frecce, X, Z.
+- **Come si derapa:** gas e leva a fondo, e il retrotreno parte; un colpo di freno a mano lo fa partire subito. Col gas giù, a ogni posizione della leva corrisponde una derapata stabile: leva a metà, poco angolo, veloce e larga; leva in fondo, tanto angolo, e l'auto rallenta e stringe. L'auto tiene da sola un angolo massimo e non va in testacoda (col freno a mano tirato sì). Mollare il gas di traverso frena forte.
+- **Punti:** si fanno mentre l'auto è di traverso, di più se va forte e se l'angolo è grande. Con la coda vicino al muro o sulle zone gialle valgono il doppio. Il moltiplicatore (fino a x9) sale cambiando lato senza raddrizzare, passando di traverso accanto a un cono di corda o dentro un bersaglio. I punti della derapata si incassano quando l'auto si raddrizza; una botta forte, l'erba o un testacoda li fanno perdere.
+- **Record e medaglie** per ogni pista con ogni auto (bronzo, argento, oro).
+- I segni delle gomme restano sull'asfalto finché si resta sulla stessa pista.
 
 ## Incastro
 
@@ -164,7 +177,7 @@ Una voce a parte nel menu, **VIAGGIO A PASTELLI**: è lo stesso Grande Viaggio (
 ## Comandi
 
 Croce direzionale (in Pixel Saga una leva a otto direzioni), A, B, START e SELECT (torna al menu; in Pixel Saga apre la mappa). Sotto lo schermo c'è l'elenco dei tasti del gioco in corso (in Incastro, che usa tutto lo schermo, è nel menu del gioco).
-In Pixel Saga c'è anche un terzo tasto, C, per l'abilità della classe; in Incastro C è la riserva.
+In Pixel Saga c'è anche un terzo tasto, C, per l'abilità della classe; in Incastro C è la riserva. In Pixel Kart e in Pixel Drift al posto della croce c'è una leva libera, per sterzare poco o tanto.
 Sul computer: frecce, X = A, Z = B, C = C (V cambia abilità), Invio = START, Esc = SELECT.
 Il pulsante dell'altoparlante in alto a destra cambia il volume: alto, medio, spento.
 Quando il telefono ruota, entra o esce dal tutto schermo, la console si rimisura da sola su quel che si vede davvero (anche in ritardo, se il telefono avvisa tardi) e non lascia mai scorrere la pagina: i tasti disegnati e i tasti toccati restano nello stesso posto.
@@ -173,6 +186,7 @@ Quando il telefono ruota, entra o esce dal tutto schermo, la console si rimisura
 
 - `index.html`: l'app completa, generata dai sorgenti (non modificarla a mano).
 - `src/`: i sorgenti. `shell.html` è la console con i tasti, `sys_core.js` e `sys_main.js` contengono suoni, carattere a pixel, menu e ciclo di gioco, poi c'è un file per ogni gioco (`g_*.js`).
+  Pixel Drift (`g_drift.js`) tiene la mappa in riquadri da 512 punti (10 punti per metro) e li disegna ruotati sotto l'auto; i fondi (asfalto, cordolo, erba, sabbia, zone) stanno in una griglia letta dalle ruote, i muri sono segmenti cercati in una griglia a caselle; il modello dell'auto è in `passoAuto`, con i parametri commentati.
   Incastro (`g_incastro.js`) disegna alla definizione vera dello schermo: la casella misura un numero intero di punti e tutto il resto (scritte, pannello, cornici) discende da lei, così resta netto su ogni telefono.
   Pixel Kart disegna la pista in prospettiva riga per riga e i kart come piccoli modelli 3D visti da 16 angolazioni.
   Il Grande Viaggio a pastelli (`g_pastelli.js`) è lo stesso gioco con il disegno a pastelli: le sue parti sono in `g_saga.js` (passaggio finale, misure dell'interfaccia), `sg_gl.js` (shader `pastello` e xBR) e `sg_art.js` (lettere disegnate), e si accendono solo in quel mondo.
