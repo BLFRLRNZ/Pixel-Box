@@ -155,7 +155,7 @@
 <script>
 (() => {
 'use strict';
-const APP = {"v": "2.45", "id": "2.45-4123ab28", "date": "05/12/2026", "pwa": true};
+const APP = {"v": "2.46", "id": "2.46-258b665f", "date": "05/12/2026", "pwa": true};
 // ===================== PIXEL BOX · sistema comune =====================
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -19246,7 +19246,8 @@ function passoAuto(c, P, inp, mu, dt, erba) {
 }
 
 // ---------- modelli a strati ----------
-// Un modello è una pila di fette orizzontali, una ogni 10 cm. pal: per ogni colore [r, g, b, luce sopra, luce di fianco].
+// Un modello è una pila di fette orizzontali. Quelli di coni, gomme, barili e alberi sono fatti così: una fetta ogni 10 cm, pal: per ogni colore
+// [r, g, b, luce sopra, luce di fianco]. Le auto hanno modelli più fini, scolpiti e illuminati in un altro modo (più sotto).
 function pila(NX, NY, NZ, riempi, pal, passo) {
   const v = new Uint8Array(NX * NY * NZ), I = (x, y, z) => (z * NY + y) * NX + x;
   const M = { NX, NY, NZ,
@@ -19271,112 +19272,216 @@ function pila(NX, NY, NZ, riempi, pal, passo) {
   return { NX, NY, NZ, fette, ombra, passo: passo || 1 };
 }
 const K = { CORPO: 1, KIT: 2, VETRO: 3, GOMMA: 4, CERCHIO: 5, FARO: 6, STOP: 7, ACC: 8, NERO: 9, CARB: 10, CROMO: 11, RADIO: 12, GIUNTO: 13 };
-// La scocca: un profilo di fianco (altezza del tetto lungo l'auto), una pianta (mezza larghezza in basso) e un abitacolo più stretto sopra la cintura.
-function scocca(M, D) {
-  const cy = (M.NY - 1) / 2, dentro = (y, hw) => Math.abs(y - cy) <= hw - 0.5 + 1e-6;
-  for (let xr = 0; xr < D.L; xr++) {
-    const top = D.prof(xr), x = D.x0 + xr;
-    for (let z = 2; z <= top; z++) {
-      const hw = z <= D.cint ? D.hb(xr) - (z === D.cint || z === 2 ? 0.5 : 0) : D.hc(z);
-      for (let y = 0; y < M.NY; y++) if (dentro(y, hw)) M.set(x, y, z, K.CORPO);
-    }
-  }
-  // i vetri: tutto ciò che dell'abitacolo si vede sotto il tetto, tranne i montanti
-  for (let z = D.cint + 1; z < D.tetto; z++) for (let xr = 0; xr < D.L; xr++) for (let y = 0; y < M.NY; y++) {
-    const x = D.x0 + xr; if (M.get(x, y, z) !== K.CORPO) continue;
-    if (M.get(x, y, z + 1) && M.get(x - 1, y, z) && M.get(x + 1, y, z) && M.get(x, y - 1, z) && M.get(x, y + 1, z)) continue;
-    const bordo = Math.abs(y - cy) > D.hc(z) - 1.5 + 1e-6, top = D.prof(xr), pend = top < D.tetto;
-    if (pend && bordo && z >= top - (xr < D.L / 2 ? D.montDietro : 0)) continue;
-    if (!pend && bordo && D.montanti.includes(xr)) continue;
-    M.set(x, y, z, K.VETRO);
-  }
-  // i passaruota: un arco scavato nel fianco, con il parafango allargato sopra
-  for (const a of D.assi) for (let xr = a - 6; xr <= a + 6; xr++) for (let z = 1; z <= 8; z++) {
-    const d = Math.hypot(xr - a, z - 2.6), x = D.x0 + xr;
-    for (const lato of [-1, 1]) {
-      const yb = lato < 0 ? Math.ceil(cy - D.hb(a) + 0.5 - 1e-6) : Math.floor(cy + D.hb(a) - 0.5 + 1e-6);   // la fila del fianco
-      if (d <= D.arco) { for (let k = 0; k < 4; k++) M.set(x, yb - lato * k, z, 0); M.set(x, yb + lato, z, 0); }
-      else if (d <= D.arco + 1.5 && z >= 2 && z <= 7) M.set(x, yb + lato, z, D.parafango);
-    }
-  }
+const RES = 20;   // punti per metro nei modelli delle auto: il doppio della mappa, per avere forme più tonde
+// una curva per punti [x, valore], ammorbidita: profili di tetto e di fondo
+function curva(nodi, liscia) {
+  const x0 = nodi[0][0], x1 = nodi[nodi.length - 1][0], n = Math.round((x1 - x0) * RES) + 1, a = new Float32Array(n);
+  for (let i = 0, k = 0; i < n; i++) { const x = x0 + i / RES; while (k < nodi.length - 2 && x > nodi[k + 1][0]) k++; const [xa, va] = nodi[k], [xb, vb] = nodi[k + 1]; a[i] = va + (vb - va) * clamp((x - xa) / (xb - xa), 0, 1); }
+  for (let p = 0; p < liscia; p++) { const b = a.slice(); for (let i = 1; i < n - 1; i++) a[i] = (b[i - 1] + 2 * b[i] + b[i + 1]) / 4; }
+  return x => { const f = clamp((x - x0) * RES, 0, n - 1), i = Math.min(n - 2, Math.floor(f)); return a[i] + (a[i + 1] - a[i]) * (f - i); };
 }
-function autoGT(M) {   // KAMINARI GT: coupé grossa, coda alta, alettone alto su due sostegni
-  const x0 = 2, L = 47, cy = (M.NY - 1) / 2, ay = d => [Math.round(cy - d), Math.round(cy + d)];
-  const D = { x0, L, cint: 8, tetto: 12, assi: [10, 37], arco: 4.3, parafango: K.CORPO, montDietro: 1, montanti: [20, 21],
-    prof: xr => xr <= 1 ? 7 : xr <= 8 ? 8 : xr <= 15 ? 8 + Math.round((xr - 8) * 4 / 7) : xr <= 26 ? 12 : xr <= 32 ? 12 - Math.round((xr - 26) * 4 / 6) : xr <= 38 ? 8 : xr <= 43 ? 7 : 50 - xr,
-    hb: xr => xr >= 46 ? 8 : xr >= 44 ? 9 : xr <= 0 ? 9 : 10, hc: z => z <= 9 ? 8 : z <= 11 ? 7 : 6 };
-  scocca(M, D);
-  const X = xr => x0 + xr;
-  // riga di vernice fuori asse, dal muso alla coda
-  for (let xr = 0; xr < L; xr++) for (const y of [7, 8, 10]) { const z = D.prof(xr); if (M.get(X(xr), y, z) === K.CORPO && !M.get(X(xr), y, z + 1)) M.set(X(xr), y, z, K.ACC); }
-  // muso: presa d'aria con lo scambiatore, fari, lama sotto il paraurti, gancio di traino
-  for (let y = 0; y < M.NY; y++) { const d = Math.abs(y - cy);
-    if (d <= 5.5) { M.set(X(46), y, 2, K.NERO); M.set(X(46), y, 3, d <= 3.5 ? K.RADIO : K.NERO); M.set(X(45), y, 2, K.NERO); }
-    if (d >= 5.5 && d <= 8.5) { M.set(X(45), y, 5, K.FARO); M.set(X(44), y, 6, K.FARO); if (d <= 7.5) M.set(X(46), y, 4, K.FARO); }
-    if (d <= 9.5) for (let xr = 43; xr <= 47; xr++) if (xr <= 46 || d <= 8.5) M.set(X(xr), y, 1, K.KIT);
-    if (d <= 7.5) for (let xr = 0; xr <= 3; xr++) M.set(X(xr), y, 1, d === 1.5 || d === 4.5 ? K.NERO : K.KIT);     // estrattore
-    if (d <= 8.5) M.set(X(0), y, 7, K.STOP); if (d >= 5.5 && d <= 8.5) M.set(X(0), y, 6, K.STOP);                   // una barra di luce a tutta larghezza
-    if (d === 2.5) M.set(X(0), y, 2, K.CROMO);                                                                         // due scarichi al centro
-    if (d >= 3.5 && d <= 4.5) for (let xr = 35; xr <= 38; xr++) M.set(X(xr), y, 8, K.NERO);                             // sfoghi sul cofano
+// Scolpisce un modello. D.dentro(x, |y|, z) dice dov'è il pieno (in metri: x in avanti, y a destra, z in su); il pieno viene ammorbidito con una media
+// sui vicini, così spigoli e scalini si arrotondano. D.colore(x, y, z) sceglie la vernice. D.pezzi(metti) aggiunge le parti sottili (alettone,
+// specchietti), che restano nette. La luce viene dalla pendenza della superficie: tetto e cofano chiari, fianchi più scuri, un riflesso dove curva.
+// Qui si calcola la forma (colore e pendenza di ogni punto), una volta sola per auto; dipingi() ne fa le fette con i colori scelti.
+function scolpisci(D) {
+  const mx = D.mx || 0.15, my = D.my || 0.12, NX = Math.ceil((D.L + 2 * mx) * RES), NY = Math.ceil((D.W + 2 * my) * RES), NZ = Math.ceil(D.H * RES) + 2, n = NX * NY * NZ;
+  const X = i => (i + 0.5) / RES - D.L / 2 - mx, Y = j => (j + 0.5) / RES - D.W / 2 - my, Z = k => (k + 0.5) / RES, I = (i, j, k) => (k * NY + j) * NX + i;
+  const occ = new Float32Array(n);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) if (D.dentro(X(i), Math.abs(Y(j)), Z(k))) occ[I(i, j, k)] = 1;
+  const sfoca = (src, r) => { let a = src;
+    for (const [di, dj, dk] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) { const b = new Float32Array(n);
+      for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { let s = 0;
+        for (let q = -r; q <= r; q++) { const ii = i + di * q, jj = j + dj * q, kk = k + dk * q; if (ii >= 0 && ii < NX && jj >= 0 && jj < NY && kk >= 0 && kk < NZ) s += a[I(ii, jj, kk)]; }
+        b[I(i, j, k)] = s / (2 * r + 1); }
+      a = b; }
+    return a; };
+  const dens = sfoca(sfoca(occ, D.tondo || 2), 1), col = new Uint8Array(n), fino = new Uint8Array(n);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const q = I(i, j, k); if (dens[q] > 0.5) col[q] = D.colore(X(i), Y(j), Z(k)); }
+  // un blocco netto tra due misure per asse (|y| da y0 a y1, sui due lati; solo: 1 a destra, -1 a sinistra); f: una prova in più
+  if (D.pezzi) D.pezzi((x0, x1, y0, y1, z0, z1, c, f, solo) => {
+    for (let k = 0; k < NZ; k++) { const z = Z(k); if (z < z0 || z >= z1) continue;
+      for (let j = 0; j < NY; j++) { const y = Y(j), ay = Math.abs(y); if (ay < y0 || ay >= y1 || (solo && y * solo < 0)) continue;
+        for (let i = 0; i < NX; i++) { const x = X(i); if (x < x0 || x >= x1 || (f && !f(x, ay, z))) continue; const q = I(i, j, k); col[q] = c; fino[q] = 1; } } } });
+  // la pendenza della superficie in ogni punto (serve per la luce): viene dal pieno ammorbidito, così anche la luce gira dolce sugli spigoli
+  const d = (i, j, k) => i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ ? 0 : dens[I(i, j, k)], c0 = (i, j, k) => i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ ? 0 : col[I(i, j, k)];
+  const nrm = new Int8Array(n * 3), pieno = new Uint8Array(NZ);
+  for (let k = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const q = I(i, j, k); if (!col[q]) continue; pieno[k] = 1;
+    let nx, ny, nz;
+    if (fino[q]) { if (!c0(i, j, k + 1)) { nx = 0; ny = 0; nz = 1; } else { nz = 0; nx = !c0(i + 1, j, k) ? 1 : !c0(i - 1, j, k) ? -1 : 0; ny = !c0(i, j - 1, k) ? -1 : !c0(i, j + 1, k) ? 1 : 0; } }
+    else { nx = d(i - 1, j, k) - d(i + 1, j, k); ny = d(i, j - 1, k) - d(i, j + 1, k); nz = d(i, j, k - 1) - d(i, j, k + 1); }
+    const l = Math.hypot(nx, ny, nz); if (l < 0.02) continue;
+    nrm[q * 3] = Math.round(nx / l * 127); nrm[q * 3 + 1] = Math.round(ny / l * 127); nrm[q * 3 + 2] = Math.round(nz / l * 127);
   }
-  M.set(X(47), Math.round(cy + 6), 2, K.ACC); M.set(X(48), Math.round(cy + 6), 2, K.ACC);
-  for (let xr = 15; xr <= 32; xr++) for (const y of ay(9.5)) { M.set(X(xr), y, 1, K.KIT); M.set(X(xr), y, 2, K.KIT); }   // minigonne
-  for (const y of ay(9.5)) M.set(X(31), y, 9, K.CORPO); for (const y of ay(10.5)) M.set(X(31), y, 9, K.NERO);            // specchietti
-  // alettone: due sostegni, la pala in carbonio, le paratie col colore d'accento
-  for (const y of ay(5.5)) for (let z = 9; z <= 13; z++) M.set(X(3), y, z, K.CARB);
-  for (let y = 1; y <= M.NY - 2; y++) { for (let xr = -1; xr <= 5; xr++) M.set(X(xr), y, 14, xr === 5 ? K.CARB : K.CORPO); M.set(X(-1), y, 13, K.CARB); }
-  for (const y of [1, M.NY - 2]) for (let xr = -1; xr <= 6; xr++) for (let z = 12; z <= 14; z++) M.set(X(xr), y, z, K.ACC);
-  // giunture: cofano, baule, tetto
-  for (let y = 3; y <= M.NY - 4; y++) { for (const xr of [33, 4]) if (M.get(X(xr), y, D.prof(xr)) === K.CORPO) M.set(X(xr), y, D.prof(xr), K.GIUNTO); }
+  return { NX, NY, NZ, col, nrm, pieno, fino };
 }
-function autoFuretto(M) {   // FURETTO: tre porte squadrata e leggera, cofano nero, parafanghi neri avvitati, codina alzata
-  const x0 = 2, L = 41, cy = (M.NY - 1) / 2, ay = d => [Math.round(cy - d), Math.round(cy + d)];
-  const D = { x0, L, cint: 8, tetto: 12, assi: [7, 32], arco: 3.8, parafango: K.NERO, montDietro: 0, montanti: [15],
-    prof: xr => xr === 0 ? 7 : xr === 1 ? 9 : xr <= 9 ? 8 + Math.round((xr - 1) * 4 / 9) : xr <= 20 ? 12 : xr <= 25 ? 12 - Math.round((xr - 20) * 4 / 5) : xr <= 31 ? 8 : xr <= 39 ? 7 : 6,
-    hb: xr => xr <= 0 ? 8 : 8.5, hc: z => z <= 10 ? 7.5 : 6.5 };
-  scocca(M, D);
-  const X = xr => x0 + xr;
-  for (let xr = 26; xr <= 38; xr++) for (let y = 0; y < M.NY; y++) { const z = D.prof(xr); if (Math.abs(y - cy) <= 6 && M.get(X(xr), y, z) === K.CORPO && !M.get(X(xr), y, z + 1)) M.set(X(xr), y, z, K.CARB); }   // cofano in carbonio
-  for (let y = 0; y < M.NY; y++) { const d = Math.abs(y - cy);
-    if (d <= 4) { M.set(X(40), y, 4, K.NERO); M.set(X(40), y, 5, K.NERO); M.set(X(40), y, 3, d <= 2 ? K.RADIO : K.NERO); }             // calandra
-    if (d >= 5 && d <= 7) { M.set(X(40), y, 5, K.FARO); M.set(X(40), y, 6, K.FARO); M.set(X(39), y, 7, K.FARO); }                       // fari rettangolari
-    if (d <= 8) for (let xr = 38; xr <= 41; xr++) { M.set(X(xr), y, 1, K.KIT); if (xr >= 40) M.set(X(xr), y, 2, d >= 6 ? K.ACC : K.KIT); }   // labbro davanti
-    if (d >= 4 && d <= 7) { M.set(X(0), y, 6, K.STOP); M.set(X(0), y, 7, K.STOP); }
-    if (d <= 7) M.set(X(0), y, 1, K.KIT);
-    if (y - cy === 5) M.set(X(0), y, 2, K.CROMO);                                                                                        // uno scarico solo, a destra
+// Dipinge le fette di un modello scolpito, tutte in fila su una striscia sola, per una delle NV direzioni del sole (rispetto all'auto): così, quando
+// l'auto gira, la luce resta dalla parte del sole. pal: per ogni colore [r, g, b, tipo] — tipo 0 opaco, 1 vernice lucida, 2 vetro, 3 luce accesa.
+const NV = 16, SOLE = Math.atan2(-6, -4);   // il sole sta a nord-ovest della mappa, e le ombre cadono dall'altra parte
+function dipingi(F, pal, v) {
+  const { NX, NY, NZ, col, nrm, fino } = F, a = v * 6.2832 / NV, Lx = 0.45 * Math.cos(a), Ly = 0.45 * Math.sin(a), Lz = 0.893, Hx = 0.5 * Math.cos(a), Hy = 0.5 * Math.sin(a), Hz = 0.866;
+  const cv = document.createElement('canvas'); cv.width = NX; cv.height = NY * NZ; const g = cv.getContext('2d'), dd = g.createImageData(NX, NY * NZ), D = dd.data;
+  for (let q = 0, n = NX * NY * NZ; q < n; q++) {
+    const c = col[q]; if (!c) continue;
+    const p = pal[c] || [255, 0, 255, 0], o = q * 4, nx = nrm[q * 3] / 127, ny = nrm[q * 3 + 1] / 127, nz = nrm[q * 3 + 2] / 127, k = (q / (NX * NY)) | 0;
+    const lam = fino[q] && !nz ? Math.abs(nx * Lx + ny * Ly) : nx * Lx + ny * Ly + nz * Lz;   // le parti sottili si vedono da tutte e due le facce: stessa luce di qua e di là
+    const l = p[3] === 3 ? 1 : (0.5 + 0.56 * Math.max(0, lam)) * (0.82 + 0.18 * Math.min(1, k / (0.5 * RES)));
+    let r = p[0] * l, w = p[1] * l, b = p[2] * l;
+    if (p[3] === 1 || p[3] === 2) { const h = Math.max(0, nx * Hx + ny * Hy + nz * Hz); if (p[3] === 1) { const s = 70 * Math.pow(h, 24); r += s; w += s; b += s; } else { const s = 110 * Math.pow(h, 7); r += s * 0.8; w += s * 0.92; b += s; } }
+    D[o] = r > 255 ? 255 : r; D[o + 1] = w > 255 ? 255 : w; D[o + 2] = b > 255 ? 255 : b; D[o + 3] = 255;
   }
-  for (let xr = 3; xr <= 36; xr++) for (const y of ay(8)) if (M.get(X(xr), y, 5) === K.CORPO) M.set(X(xr), y, 5, K.ACC);                   // fascia sul fianco
-  for (let xr = 11; xr <= 28; xr++) for (const y of ay(8)) { M.set(X(xr), y, 1, K.KIT); M.set(X(xr), y, 2, K.KIT); }
-  for (const y of ay(8)) M.set(X(24), y, 9, K.CORPO); for (const y of ay(9)) M.set(X(24), y, 9, K.NERO);
-  // codina e alettone basso
-  for (const y of ay(4)) for (let z = 10; z <= 11; z++) M.set(X(1), y, z, K.CARB);
-  for (let y = 1; y <= M.NY - 2; y++) for (let xr = -1; xr <= 3; xr++) M.set(X(xr), y, 12, xr === 3 ? K.CARB : K.CORPO);
-  for (const y of [1, M.NY - 2]) for (let xr = -1; xr <= 3; xr++) for (let z = 10; z <= 12; z++) M.set(X(xr), y, z, K.ACC);
-  for (let y = 3; y <= M.NY - 4; y++) if (M.get(X(10), y, 12) === K.CORPO) M.set(X(10), y, 12, K.GIUNTO);
+  g.putImageData(dd, 0, 0); return cv;
 }
-function ruota(M) {   // una ruota: battistrada scuro, cerchio colorato sulle due facce
-  const r = M.NZ / 2, cx = (M.NX - 1) / 2;
-  for (let z = 0; z < M.NZ; z++) for (let x = 0; x < M.NX; x++) {
-    const d = Math.hypot((x - cx) * (M.NZ / M.NX), z - r + 0.5); if (d > r) continue;
-    for (let y = 0; y < M.NY; y++) M.set(x, y, z, (y === 0 || y === M.NY - 1) && d <= r * 0.62 ? (d <= r * 0.2 ? K.NERO : K.CERCHIO) : K.GOMMA);
-  }
+function sagoma(F) {   // l'ombra: tutto quello che il modello copre visto dall'alto
+  const { NX, NY, NZ, col } = F, cv = document.createElement('canvas'); cv.width = NX; cv.height = NY; const g = cv.getContext('2d'), dd = g.createImageData(NX, NY);
+  for (let q = 0, n = NX * NY * NZ; q < n; q++) if (col[q]) dd.data[(q % (NX * NY)) * 4 + 3] = 255;
+  g.putImageData(dd, 0, 0); return cv;
 }
+function autoGT() {   // KAMINARI GT: coupé larga e bassa, fianchi bombati, coda alta, alettone su due sostegni
+  const L = 4.72, W = 2.08, c = 0.9, xa = [-1.36, 1.36], rr = 0.34;
+  const top = curva([[-2.36, 0.72], [-2.24, 0.86], [-1.52, 0.9], [-0.8, 1.3], [-0.28, 1.36], [0.22, 1.33], [0.98, 0.93], [1.5, 0.86], [2.06, 0.75], [2.36, 0.55]], 5);
+  const giu = x => x < -1.78 ? 0.12 + (-1.78 - x) * 0.2 : x > 1.9 ? 0.09 : 0.115;
+  const pianta = x => { let h = 0.97;   // la mezza larghezza vista dall'alto: muso e coda stondati, fianchi allargati sulle ruote
+    if (x > 1.45) h *= Math.pow(Math.max(0, 1 - Math.pow((x - 1.45) / 0.92, 3.4)), 1 / 3.4); if (x < -1.6) h *= Math.pow(Math.max(0, 1 - Math.pow((-1.6 - x) / 0.77, 4)), 1 / 4);
+    return h + 0.05 * Math.exp(-Math.pow((x - 1.36) / 0.4, 2)) + 0.06 * Math.exp(-Math.pow((x + 1.36) / 0.42, 2)) - 0.012; };
+  const colmo = (x, ay, hb) => top(x) - 0.07 * Math.pow(Math.min(1, ay / hb), 2.6);     // cofano e tetto calano verso i lati
+  const cab = (x, z, hb) => (hb - 0.11) * (1 - 0.25 * (z - c) / (1.37 - c));            // mezza larghezza dell'abitacolo, che si stringe salendo
+  const arco = (x, z) => Math.min(Math.hypot(x - xa[0], z - rr), Math.hypot(x - xa[1], z - rr));
+  const riga = y => (y > -0.45 && y < -0.28) || (y > -0.22 && y < -0.15) ? K.ACC : K.CORPO;   // due righe di vernice fuori asse, dal muso alla coda
+  const dentro = (x, ay, z) => {
+    const hb = pianta(x); if (hb <= 0.02 || z < giu(x) || z > colmo(x, ay, hb)) return false;
+    if (ay > 0.6 && arco(x, z) < 0.405) return false;                                   // i passaruota
+    if (z <= c) { const r = z < 0.5 ? (0.5 - z) / 0.5 : (z - 0.5) / 0.62; return ay <= hb * (1 - 0.1 * r * r); }   // fianco bombato
+    return ay <= cab(x, z, hb);
+  };
+  return { L, W, H: 1.5, tondo: 2, ruote: [[-1.36, -0.84, 0], [-1.36, 0.84, 0], [1.36, -0.84, 1], [1.36, 0.84, 1]], ruota: [rr, 0.28], dentro,
+    colore(x, y, z) {
+      const ay = Math.abs(y), hb = pianta(x), t = top(x), su = z > colmo(x, ay, hb) - 0.11;   // su: la pelle di sopra
+      if (z > c + 0.03 && t > c + 0.13) {                                                      // l'abitacolo
+        const bordo = ay > cab(x, z, hb) - 0.1;
+        if (t > 1.265) return su ? riga(y) : bordo && x > -0.22 && x < -0.1 ? K.NERO : K.VETRO;   // il tetto; sotto, i vetri di fianco e il montante
+        return bordo ? K.CORPO : K.VETRO;                                                        // parabrezza e lunotto, tra i montanti
+      }
+      if (ay > 0.6 && arco(x, z) < 0.45) return K.NERO;                                          // dentro i passaruota è buio
+      const dietro = !dentro(x - 0.13, ay, z), davanti = !dentro(x + 0.13, ay, z);               // la pelle della coda e quella del muso
+      if (dietro && x < -1.9) {
+        if (z > 0.6 && z < 0.7 && ay < 0.92 && (!su || !dentro(x - 0.06, ay, z))) return K.STOP;   // una barra di luce da un lato all'altro, che gira appena sopra il bordo
+        if (!su && z > 0.49 && z <= 0.6 && ay > 0.5 && ay < 0.92) return K.STOP;                 // e due gruppi ai lati
+        if (!su && z > 0.37 && z < 0.48 && ay < 0.24) return K.RADIO;                            // la targa
+        if (z < 0.33) return Math.abs(ay - 0.2) < 0.03 || Math.abs(ay - 0.5) < 0.03 ? K.NERO : K.KIT;   // l'estrattore con le sue pinne
+      }
+      if (davanti && x > 1.7) {
+        if (ay > 0.44 && z > 0.5 && (z < 0.68 || x > 2.1)) return K.FARO;                        // i fari, che salgono un poco sopra gli angoli del muso
+        if (!su && ay < 0.6 && z > 0.16 && z < 0.44) return ay < 0.42 && z > 0.22 && z < 0.38 ? K.RADIO : K.NERO;   // la presa d'aria con lo scambiatore
+        if (z <= 0.16) return K.KIT;
+      }
+      if (z < 0.2 && Math.abs(x) < 0.98 && ay > hb - 0.12) return K.KIT;                         // le minigonne
+      if (su) {
+        if (x > 1.16 && x < 1.56 && ay > 0.27 && ay < 0.45) return Math.floor(x * RES) % 3 ? K.NERO : K.CORPO;   // sfoghi a lamelle sul cofano
+        if (Math.abs(x - 0.985) < 0.03 || Math.abs(x + 1.63) < 0.03) return K.GIUNTO;                              // le giunture di cofano e baule
+        return riga(y);
+      }
+      if (ay > hb - 0.14 && z > 0.22) {
+        if (Math.abs(x - 0.68) < 0.028 || Math.abs(x + 0.42) < 0.028) return K.GIUNTO;           // le porte
+        if (z > 0.74 && z < 0.8 && x > -0.36 && x < -0.2) return K.NERO;                         // la maniglia
+      }
+      return K.CORPO;
+    },
+    pezzi(metti) {
+      metti(-2.1, -2.0, 0.46, 0.56, 0.84, 1.34, K.CARB);                       // sostegni dell'alettone
+      metti(-2.46, -2.02, 0, 1.0, 1.34, 1.4, K.CORPO);                         // la pala
+      metti(-2.46, -2.38, 0, 1.0, 1.4, 1.45, K.CARB);                          // il bordo d'uscita rialzato
+      metti(-2.5, -1.98, 0.96, 1.06, 1.22, 1.48, K.ACC);                       // le paratie
+      metti(0.84, 0.92, 0.9, 1.0, 0.92, 0.97, K.NERO); metti(0.8, 0.94, 0.98, 1.1, 0.92, 1.03, K.CORPO);   // specchietti
+      metti(1.9, 2.44, 0, 1.0, 0.06, 0.11, K.KIT, (x, ay) => ay < pianta(Math.min(x, 2.3)) + 0.05);        // lama sotto il paraurti
+      metti(-2.44, -2.3, 0.16, 0.28, 0.2, 0.3, K.CROMO);                       // due scarichi al centro
+      metti(2.34, 2.44, 0.5, 0.6, 0.24, 0.34, K.ACC, null, 1);                 // gancio di traino
+    } };
+}
+function autoFuretto() {   // FURETTO: tre porte compatta e squadrata, cofano nero, parafanghi neri avvitati, codina e alettone basso
+  const L = 4.06, W = 1.84, c = 0.9, xa = [-1.2, 1.24], rr = 0.31;
+  const top = curva([[-2.03, 0.74], [-1.96, 0.93], [-1.84, 0.9], [-1.0, 1.27], [-0.2, 1.31], [0.26, 1.29], [0.8, 0.92], [1.3, 0.87], [1.88, 0.81], [2.03, 0.66]], 3);
+  const giu = x => x > 1.7 ? 0.1 : 0.125;
+  const pianta = x => { let h = 0.84;   // pianta più squadrata, con i parafanghi che sporgono
+    if (x > 1.55) h *= Math.pow(Math.max(0, 1 - Math.pow((x - 1.55) / 0.5, 5)), 1 / 5); if (x < -1.55) h *= Math.pow(Math.max(0, 1 - Math.pow((-1.55 - x) / 0.5, 5)), 1 / 5);
+    return h + 0.055 * Math.exp(-Math.pow((x - 1.24) / 0.36, 2)) + 0.06 * Math.exp(-Math.pow((x + 1.2) / 0.36, 2)); };
+  const colmo = (x, ay, hb) => top(x) - 0.045 * Math.pow(Math.min(1, ay / hb), 3);
+  const cab = (x, z, hb) => (Math.min(hb, 0.84) - 0.08) * (1 - 0.16 * (z - c) / (1.32 - c));
+  const arco = (x, z) => Math.min(Math.hypot(x - xa[0], z - rr), Math.hypot(x - xa[1], z - rr));
+  const dentro = (x, ay, z) => {
+    const hb = pianta(x); if (hb <= 0.02 || z < giu(x) || z > colmo(x, ay, hb)) return false;
+    if (ay > 0.52 && arco(x, z) < 0.37) return false;
+    if (z <= c) { const r = z < 0.5 ? (0.5 - z) / 0.5 : (z - 0.5) / 0.7; return ay <= hb * (1 - 0.07 * r * r); }
+    return ay <= cab(x, z, hb);
+  };
+  return { L, W, H: 1.3, tondo: 2, ruote: [[-1.2, -0.73, 0], [-1.2, 0.73, 0], [1.24, -0.73, 1], [1.24, 0.73, 1]], ruota: [rr, 0.26], dentro,
+    colore(x, y, z) {
+      const ay = Math.abs(y), hb = pianta(x), t = top(x), su = z > colmo(x, ay, hb) - 0.11;
+      if (z > c + 0.03 && t > c + 0.13) {
+        const bordo = ay > cab(x, z, hb) - 0.1;
+        if (t > 1.24) return su ? K.CORPO : bordo && x > -0.3 && x < -0.18 ? K.NERO : K.VETRO;
+        return bordo ? K.CORPO : K.VETRO;
+      }
+      if (ay > 0.52 && arco(x, z) < 0.41) return K.NERO;                                          // dentro i passaruota è buio
+      if (ay > 0.85 && z > 0.1) return K.KIT;                                                    // i parafanghi avvitati, neri
+      if (ay > hb - 0.09 && arco(x, z) < 0.45 && z > 0.1) return K.KIT;
+      const dietro = !dentro(x - 0.13, ay, z), davanti = !dentro(x + 0.13, ay, z);
+      if (davanti && x > 1.5) {
+        if (ay > 0.42 && ay < 0.76 && z > 0.47 && z < 0.66) return K.FARO;                        // fari rettangolari
+        if (ay <= 0.42 && z > 0.45 && z < 0.63) return ay < 0.2 && z > 0.49 && z < 0.59 ? K.RADIO : K.NERO;   // la calandra
+        if (z < 0.24) return ay > 0.56 && z > 0.14 ? K.ACC : K.KIT;                              // il labbro, con due tocchi d'accento
+      }
+      if (dietro && x < -1.5) {
+        if (!su && ay > 0.36 && ay < 0.78 && z > 0.54 && z < 0.74) return K.STOP;
+        if (!su && ay < 0.22 && z > 0.38 && z < 0.49) return K.RADIO;                            // la targa
+        if (z < 0.26) return K.KIT;
+      }
+      if (z < 0.22 && Math.abs(x) < 0.86 && ay > hb - 0.12) return K.KIT;                         // le minigonne
+      if (su) {
+        if (x > 0.86 && x < 1.92 && ay < 0.74) return K.CARB;                                    // cofano in carbonio
+        if (Math.abs(x - 0.83) < 0.03 || Math.abs(x + 1.08) < 0.03) return K.GIUNTO;
+        return K.CORPO;
+      }
+      if (ay > hb - 0.13 && z > 0.5 && z < 0.57 && x > -1.6 && x < 1.62) return K.ACC;            // la fascia sul fianco
+      if (ay > hb - 0.14 && z > 0.22) {
+        if (Math.abs(x - 0.58) < 0.028 || Math.abs(x + 0.5) < 0.028) return K.GIUNTO;            // la porta
+        if (z > 0.74 && z < 0.8 && x > -0.44 && x < -0.28) return K.NERO;                        // la maniglia
+      }
+      return K.CORPO;
+    },
+    pezzi(metti) {
+      metti(-1.88, -1.78, 0.32, 0.42, 0.9, 1.12, K.CARB);
+      metti(-2.1, -1.74, 0, 0.87, 1.12, 1.17, K.CORPO);
+      metti(-2.1, -2.03, 0, 0.87, 1.17, 1.21, K.CARB);
+      metti(-2.14, -1.7, 0.83, 0.93, 1.02, 1.25, K.ACC);
+      metti(0.7, 0.78, 0.78, 0.88, 0.92, 0.97, K.NERO); metti(0.66, 0.8, 0.86, 0.98, 0.92, 1.02, K.CORPO);
+      metti(1.72, 2.1, 0, 0.9, 0.06, 0.1, K.KIT, (x, ay) => ay < pianta(Math.min(x, 1.98)) + 0.04);
+      metti(-2.1, -1.98, 0.5, 0.6, 0.2, 0.3, K.CROMO, null, 1);                // uno scarico solo, a destra
+      metti(2.0, 2.1, 0.4, 0.5, 0.24, 0.34, K.ACC, null, -1);
+    } };
+}
+// una ruota: gomma con le spalle stondate, cerchio a cinque razze sulle due facce
+const ruotaD = (r, l) => ({ L: 2 * r, W: l, H: 2 * r, mx: 0.1, my: 0.1, tondo: 1,
+  dentro: (x, ay, z) => ay <= l / 2 && Math.hypot(x, z - r) <= r - 0.035 * Math.pow(ay / (l / 2), 4),
+  colore: (x, y, z) => { const ro = Math.hypot(x, z - r); if (Math.abs(y) < l / 2 - 0.07 || ro > r * 0.68) return K.GOMMA; if (ro < 0.05) return K.NERO; if (ro > r * 0.54) return K.CERCHIO; return Math.cos(5 * Math.atan2(z - r, x)) < -0.25 ? K.NERO : K.CERCHIO; } });
 // i colori della carrozzeria: [nome, vernice, accento]
 const COLORI = [['BIANCO', '#e8eaee', '#e0483c'], ['GRIGIO', '#5d6470', '#ffd23f'], ['BLU', '#2f6fd8', '#f2f2f2'], ['ROSSO', '#d83a34', '#f2f2f2'], ['GIALLO', '#f2c230', '#22242a'],
   ['VIOLA', '#8a4fd8', '#58e0c0'], ['VERDE', '#3fae5a', '#f2f2f2'], ['NERO', '#2a2c33', '#ff5fa8'], ['ARANCIO', '#f07a28', '#22242a'], ['CELESTE', '#6fc7e8', '#e0483c']];
 const FUMI = [['BIANCO', '#eeeeee'], ['ROSA', '#ff8ac4'], ['AZZURRO', '#7fd0ff'], ['VERDE', '#8fe07a'], ['VIOLA', '#c59bff'], ['GIALLO', '#ffe066'], ['ROSSO', '#ff7a6a']];
-const MODELLI = {};
-function modelloAuto(tipo, col) {
-  const key = tipo + ':' + col; if (MODELLI[key]) return MODELLI[key];
-  const [, vern, acc] = COLORI[col], pal = [];
-  pal[K.CORPO] = [...hex(vern), 1.08, 0.74]; pal[K.KIT] = [44, 46, 52, 1.0, 0.8]; pal[K.VETRO] = [56, 78, 108, 1.25, 0.62]; pal[K.GOMMA] = [30, 31, 35, 1.1, 0.85];
-  pal[K.CERCHIO] = [...hex(acc), 1.0, 0.95]; pal[K.FARO] = [255, 226, 110, 1, 1]; pal[K.GIUNTO] = [...hex(vern), 0.84, 0.7]; pal[K.STOP] = [240, 48, 44, 1, 0.95]; pal[K.ACC] = [...hex(acc), 1.05, 0.8];
-  pal[K.NERO] = [22, 23, 27, 1, 0.9]; pal[K.CARB] = [50, 52, 60, 1.08, 0.72]; pal[K.CROMO] = [200, 205, 214, 1, 0.9]; pal[K.RADIO] = [150, 158, 170, 1, 0.9];
-  const m = tipo === 0
-    ? { corpo: pila(52, 24, 15, autoGT, pal), ruota: pila(7, 3, 7, ruota, pal), ruote: [[-1.35, -0.85, 0], [-1.35, 0.85, 0], [1.35, -0.85, 1], [1.35, 0.85, 1]] }
-    : { corpo: pila(46, 21, 13, autoFuretto, pal), ruota: pila(6, 3, 6, ruota, pal), ruote: [[-1.25, -0.72, 0], [-1.25, 0.72, 0], [1.25, -0.72, 1], [1.25, 0.72, 1]] };
-  return MODELLI[key] = m;
+const FORME = [];
+let MOD = null;
+const modello = (F, pal) => ({ NX: F.NX, NY: F.NY, NZ: F.NZ, F, pal, ver: [], ombra: sagoma(F), passo: 1, scala: PXM / RES });
+function modelloAuto(tipo, col) {   // in memoria resta solo l'auto scelta: le immagini di quella di prima si buttano (sui telefoni la memoria dei disegni è contata)
+  const key = tipo + ':' + col; if (MOD && MOD.key === key) return MOD;
+  if (MOD) for (const m of [MOD.corpo, MOD.ruota]) { for (const a of m.ver) if (a) a.width = a.height = 0; m.ver = []; }
+  if (!FORME[tipo]) { const D = tipo === 0 ? autoGT() : autoFuretto(); FORME[tipo] = { corpo: scolpisci(D), ruota: scolpisci(ruotaD(D.ruota[0], D.ruota[1])), ruote: D.ruote }; }
+  const [, vern, acc] = COLORI[col], pal = [], v = hex(vern), F = FORME[tipo];
+  pal[K.CORPO] = [...v, 1]; pal[K.KIT] = [40, 42, 48, 0]; pal[K.VETRO] = [38, 54, 80, 2]; pal[K.GOMMA] = [27, 28, 32, 0]; pal[K.CERCHIO] = [...hex(acc), 1]; pal[K.FARO] = [255, 236, 150, 3]; pal[K.STOP] = [236, 44, 40, 3];
+  pal[K.ACC] = [...hex(acc), 1]; pal[K.NERO] = [18, 19, 23, 0]; pal[K.CARB] = [46, 48, 56, 1]; pal[K.CROMO] = [205, 210, 220, 1]; pal[K.RADIO] = [140, 150, 165, 0]; pal[K.GIUNTO] = [v[0] * 0.78, v[1] * 0.78, v[2] * 0.78, 1];
+  return MOD = { key, corpo: modello(F.corpo, pal), ruota: modello(F.ruota, pal), ruote: F.ruote };
 }
+const fetteDi = (m, v) => m.ver[v] || (m.ver[v] = dipingi(m.F, m.pal, v));
 // coni, gomme, barili, alberi
 let OGG = null;
 function oggetti() {
@@ -19427,7 +19532,7 @@ function costruisci(def) {
   const N = def.lato, Wm = N * TS / PXM, T = trame(), tmp = document.createElement('canvas').getContext('2d');
   const pat = k => { const p = tmp.createPattern(T[k], 'repeat'); p.setTransform(new DOMMatrix([1 / PXM, 0, 0, 1 / PXM, 0, 0])); return p; };
   const STILI = { erba: [pat('erba'), '#000000'], asfalto: [pat('asf'), '#ff0000'], cemento: [pat('cem'), '#ff0000'], sabbia: [pat('sab'), '#00ff00'] };
-  const ops = [], muri = [], props = [], corde = [], bersagli = [], vieMuri = {};
+  const ops = [], muri = [], props = [], corde = [], bersagli = [], edifici = [], vieMuri = {};
   const via = (pts, chiuso, k = 1) => { const p = new Path2D(); pts.forEach((q, i) => i ? p.lineTo(q[0] * k, q[1] * k) : p.moveTo(q[0] * k, q[1] * k)); if (chiuso) p.closePath(); return p; };
   const B = { Wm, via, linea: null, chiuso: true, partenza: { x: 10, y: 10, a: 0 },
     op(f) { ops.push(f); },
@@ -19442,6 +19547,11 @@ function costruisci(def) {
       const p = via(pts, chiuso); ops.push((g, m) => { if (m) return; g.lineJoin = 'round'; g.lineCap = 'round'; g.save(); g.translate(0.4, 0.55); g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.2; g.stroke(p); g.restore(); g.strokeStyle = MURI[tipo].base; g.lineWidth = 0.8; g.stroke(p); });
     },
     cosa(t, x, y, extra) { const o = Object.assign({ t, x, y, a: 0, vx: 0, vy: 0, x0: x, y0: y }, extra); props.push(o); if (t === 'albero' || t === 'cesp') { const r = t === 'cesp' ? 0.6 : [1.5, 1.9, 1.2][o.k || 0]; ops.push((g, m) => { if (m) return; g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.ellipse(x + r * 0.5, y + r * 0.7, r * 1.05, r * 0.95, 0, 0, 7); g.fill(); }); } return o; },
+    edificio(x, y, w, h, alt, pareti, tetto) {   // una scatola alta «alt» metri: sul suolo va solo l'ombra, pareti e tetto si disegnano alzati (vedi disegnaMondo)
+      const cv = document.createElement('canvas'); cv.width = Math.round(w * PXM); cv.height = Math.round(h * PXM); const tg = cv.getContext('2d'); tg.scale(PXM, PXM); tetto(tg, w, h);
+      edifici.push({ x, y, w, h, alt, pareti, cv, r: Math.hypot(w, h) / 2 + alt * 2, sy: 0 });
+      const ox = alt * 0.28, oy = alt * 0.42; ops.push((g, m) => { if (m) return; g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w + ox, y + oy); g.lineTo(x + w + ox, y + h + oy); g.lineTo(x + ox, y + h + oy); g.lineTo(x, y + h); g.fill(); g.fillStyle = pareti[1]; g.fillRect(x, y, w, h); });
+    },
     corda(x, y) { corde.push({ x, y, t: -9 }); B.cosa('cono', x, y); ops.push((g, m) => { if (m) return; g.strokeStyle = 'rgba(255,214,80,0.8)'; g.lineWidth = 0.2; g.setLineDash([0.9, 0.7]); g.beginPath(); g.arc(x, y, 3.2, 0, 7); g.stroke(); g.setLineDash([]); }); },
     bersaglio(x, y, r) { bersagli.push({ x, y, r, t: -9 }); ops.push((g, m) => { if (m) return; g.strokeStyle = 'rgba(255,214,80,0.85)'; g.lineWidth = 0.3; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.lineWidth = 0.18; g.beginPath(); g.arc(x, y, r * 0.55, 0, 7); g.stroke(); g.fillStyle = 'rgba(255,214,80,0.85)'; g.beginPath(); g.arc(x, y, 0.5, 0, 7); g.fill(); }); }
   };
@@ -19468,7 +19578,7 @@ function costruisci(def) {
   const ms = 4, mn = Math.ceil(mw / ms), mini = document.createElement('canvas'); mini.width = mini.height = mn; const ig = mini.getContext('2d'), idd = ig.createImageData(mn, mn);
   for (let y = 0; y < mn; y++) for (let x = 0; x < mn; x++) { const v = surf[Math.min(mw - 1, y * ms + 1) * mw + Math.min(mw - 1, x * ms + 1)], o = (y * mn + x) * 4; if (v === 1 || v === 2 || v === 5) { idd.data[o] = 214; idd.data[o + 1] = 220; idd.data[o + 2] = 230; idd.data[o + 3] = 235; } }
   ig.putImageData(idd, 0, 0);
-  return { def, N, Wm, tiles, surf, mw, GS, muri, griglia, gn, CG, props, corde, bersagli, vieMuri, mini, linea: B.linea, chiuso: B.chiuso, partenza: B.partenza };
+  return { def, N, Wm, tiles, surf, mw, GS, muri, griglia, gn, CG, props, corde, bersagli, edifici, vieMuri, mini, linea: B.linea, chiuso: B.chiuso, partenza: B.partenza };
 }
 const MV = { d: 0, nx: 0, ny: 0 };
 function muroVicino(V, x, y) {   // il muro più vicino a un punto (entro 4 metri circa): distanza dalla sua superficie e direzione dal muro al punto
@@ -19535,7 +19645,7 @@ function faiAnello(B) {
   B.segno(g => { for (let i = 0; i < 2; i++) for (let j = 0; j < 20; j++) { g.fillStyle = (i + j) % 2 ? '#101114' : '#f0f0ea'; g.fillRect(70 + i * 0.65, 228 - hw + j * 0.65, 0.66, 0.66); }
     g.strokeStyle = '#deded8'; g.lineWidth = 0.16; for (let k = 0; k < 3; k++) { const x = 81 + k * 9, y = 228 + (k % 2 ? 2.6 : -2.6); g.beginPath(); g.moveTo(x - 2.6, y - 1.4); g.lineTo(x, y - 1.4); g.lineTo(x, y + 1.4); g.lineTo(x - 2.6, y + 1.4); g.stroke(); } });
   // la tribuna lungo il rettilineo, alberi e cespugli dove c'è spazio
-  B.segno(g => { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(92.6, 242.4, 70, 9); g.fillStyle = '#7b2f2c'; g.fillRect(92, 241.5, 70, 9); for (let x = 92; x < 162; x += 5) { g.fillStyle = '#93403a'; g.fillRect(x, 241.5, 2.5, 9); } g.fillStyle = '#e6e6e0'; g.fillRect(92, 241.5, 70, 0.5); g.fillRect(92, 246, 70, 0.3); });
+  B.edificio(92, 241.5, 70, 9, 4, ['#a3a6ad', '#74777f'], (g, w, h) => { g.fillStyle = '#7b2f2c'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 5) { g.fillStyle = '#93403a'; g.fillRect(x, 0, 2.5, h); } g.fillStyle = '#e6e6e0'; g.fillRect(0, 0, w, 0.5); g.fillRect(0, 4.5, w, 0.3); });
   const r = rng(21), lontano = (x, y) => { let m = 1e9; for (let i = 0; i < n; i += 3) { const d = Math.hypot(P[i].x - x, P[i].y - y); if (d < m) m = d; } return m; };
   for (let k = 0; k < 420; k++) { const x = 6 + r() * (B.Wm - 12), y = 6 + r() * (B.Wm - 12), d = lontano(x, y); if (y > 238 && x > 88 && x < 166) continue; if (d > 20) B.cosa('albero', x, y, { k: k % 3 }); else if (d > 15.5 && k % 3 === 0) B.cosa('cesp', x, y); }
   B.partenza = { x: 78.4, y: 225.4, a: 0, i: 8 };
@@ -19566,7 +19676,7 @@ function faiPiazzale(B) {
   for (const [x, y] of [[36, 56], [36, 150], [96, 140], [170, 56], [170, 152], [100, 96]]) B.bersaglio(x, y, 4.6);
   for (const [x, y] of [[92, 118], [92, 121.2], [176, 104], [176, 107.2], [120, 150], [123.2, 150]]) B.cosa('barile', x, y);
   // attorno: un capannone e alberi
-  B.segno(g => { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(60.8, 12, 84, 20.6); g.fillStyle = '#737984'; g.fillRect(60, 11, 84, 20); g.fillStyle = '#858b96'; for (let x = 60; x < 144; x += 4) g.fillRect(x, 11, 2, 20); g.fillStyle = '#4c5059'; g.fillRect(60, 20.6, 84, 0.8); });
+  B.edificio(60, 11, 84, 20, 5, ['#a9aeb8', '#5f646e'], (g, w, h) => { g.fillStyle = '#737984'; g.fillRect(0, 0, w, h); g.fillStyle = '#858b96'; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 2, h); g.fillStyle = '#4c5059'; g.fillRect(0, 9.6, w, 0.8); });
   const r = rng(33); for (let k = 0; k < 150; k++) { const x = 5 + r() * (B.Wm - 10), y = 5 + r() * (B.Wm - 10); if (x > x0 - 5 && x < x1 + 5 && y > y0 - 5 && y < y1 + 5) continue; if (x > 56 && x < 148 && y < 36) continue; if (k % 4) B.cosa('albero', x, y, { k: k % 3 }); else B.cosa('cesp', x, y); }
   B.partenza = { x: 34, y: 102, a: 0 };
 }
@@ -19576,7 +19686,12 @@ const PISTE = [
 ];
 
 // ---------- stato ----------
-const opt = Object.assign({ auto: 0, colori: [0, 4], fumo: 0, pista: 0, libera: 0, gasAuto: 0, mus: 1 }, LS('dr_opt', {}));
+// La visuale. La telecamera guarda dall'alto ma inclinata: il suolo viene schiacciato in altezza (KY) e le cose alte salgono sullo schermo
+// (KZ per ogni punto di mappa d'altezza). [nome, KY, KZ, zoom in più, quanto in basso sta l'auto in più]
+const VISTE = [['ALTA', 1, 1, 1, 0], ['MEDIA', 0.7, 0.8, 1.24, 0.03], ['BASSA', 0.56, 0.9, 1.36, 0.05]];
+let KY = 1, KZ = 1;
+const opt = Object.assign({ auto: 0, colori: [0, 4], fumo: 0, pista: 0, libera: 0, gasAuto: 0, mus: 1, vista: 1 }, LS('dr_opt', {}));
+if (!VISTE[opt.vista]) opt.vista = 1;
 const rec = LS('dr_rec', {});
 opt.auto = clamp(opt.auto | 0, 0, AUTO.length - 1); opt.pista = clamp(opt.pista | 0, 0, PISTE.length - 1); opt.fumo = clamp(opt.fumo | 0, 0, FUMI.length - 1);
 if (!Array.isArray(opt.colori)) opt.colori = [0, 4]; for (let i = 0; i < AUTO.length; i++) opt.colori[i] = clamp(opt.colori[i] | 0, 0, COLORI.length - 1);
@@ -19585,8 +19700,8 @@ let V = null, car = null, G = null, pilota = null;
 const cam = { x: 0, y: 0, a: 0, z: 2, sx: 0, sy: 0 };
 let fumo = [], scosse = 0, msg = null, vista = { w: 0, h: 0 };
 const MU = [0.55, 1, 0.96, 0.42, 1, 1];   // tenuta dei fondi: erba, asfalto, cordolo, sabbia, -, zona a punti
-const zBase = () => Math.max(1.2, Math.min(vista.w / 350, vista.h / 480));
-function libera() { if (V) for (const t of V.tiles) t.cv.width = t.cv.height = 0; V = null; }
+const zBase = () => Math.max(1.2, Math.min(vista.w / 350, vista.h / 480)) * VISTE[opt.vista][3];   // con la visuale inclinata si vede più lontano: si può stare più vicini
+function libera() { if (V) for (const t of V.tiles.concat(V.edifici)) t.cv.width = t.cv.height = 0; V = null; }
 function nuovaCorsa() {
   const def = PISTE[opt.pista];
   if (!V || V.def !== def) { libera(); V = costruisci(def); }
@@ -19595,6 +19710,7 @@ function nuovaCorsa() {
   const s = V.partenza, P = AUTO[opt.auto];
   car = { P, m: modelloAuto(opt.auto, opt.colori[opt.auto]), x: s.x, y: s.y, vx: 0, vy: 0, a: s.a, w: 0, beta: 0, st: 0, gas: 0, freno: 0, mano: 0, sp: 0, u: 0, slip: 0, fuori: 0, zona: 0, fuoriT: 0,
     sterzoVis: 0, rpm: 0.15, marcia: 0, muroD: 9, prec: [null, null, null, null], accF: 0, gasPrima: 0, sx: 0, sy: 0 };
+  for (const m of [car.m.corpo, car.m.ruota]) for (let v = 0; v < NV; v++) fetteDi(m, v);   // l'auto con il sole da ogni parte, pronta prima del via
   G = { tempo: 0, punti: 0, best: 0, coni: 0, der: { on: false, p: 0, m: 1, lato: 0, fine: 0, dur: 0 }, idx: s.i || 0, prog: 0, progMax: 0, contro: 0, medaglia: -1, nuovoRec: false, zonaT: 0, sfioraT: 0 };
   if (V.linea && G.idx > V.linea.length / 2) G.prog = G.idx - V.linea.length; else G.prog = G.idx;
   cam.x = car.x; cam.y = car.y; cam.a = car.a; cam.z = zBase() * 1.18;
@@ -19905,46 +20021,66 @@ function musicaTick() {
 
 // ---------- disegno ----------
 function misure(w, h) { const S = Math.min(w, h * 0.7), kS = Math.max(1, Math.round(S / 230)), kM = Math.max(2, Math.round(S / 160)), kB = Math.max(2, Math.round(S / 104)); return { S, kS, kM, kB, hS: kS * 7, hM: kM * 7, hB: kB * 7, u: kS, m: Math.round(S * 0.022) }; }
-function pilaSu(c, m, sx, sy, rot, zz) {   // una pila di fette: ogni fetta un po' più in alto sullo schermo
-  const co = Math.cos(rot) * zz, si = Math.sin(rot) * zz, hx = m.NX / 2, hy = m.NY / 2, st = zz * m.passo;
-  for (let z = 0; z < m.NZ; z++) { const f = m.fette[z]; if (!f) continue; c.setTransform(co, si, -si, co, sx, sy - z * st); c.drawImage(f, -hx, -hy); }
+function pilaSu(c, m, sx, sy, rot, zz, phi) {   // una pila di fette: ogni fetta un po' più in alto sullo schermo
+  const s = zz * (m.scala || 1), co = Math.cos(rot) * s, si = Math.sin(rot) * s, hx = m.NX / 2, hy = m.NY / 2, st = s * m.passo * KZ;
+  if (m.ver) {   // le auto: la striscia di fette con il sole dalla parte giusta
+    const v = ((Math.round((SOLE - rot + phi) / (6.2832 / NV)) % NV) + NV) % NV, a = fetteDi(m, v), NX = m.NX, NY = m.NY, P = m.F.pieno;
+    for (let z = 0; z < m.NZ; z++) { if (!P[z]) continue; c.setTransform(co, si * KY, -si, co * KY, sx, sy - z * st); c.drawImage(a, 0, z * NY, NX, NY, -hx, -hy, NX, NY); }
+    return;
+  }
+  for (let z = 0; z < m.NZ; z++) { const f = m.fette[z]; if (!f) continue; c.setTransform(co, si * KY, -si, co * KY, sx, sy - z * st); c.drawImage(f, -hx, -hy); }
 }
-function autoSu(c, m, sx, sy, rot, zz, sterzo, phi) {   // ombra (il sole sta a nord-ovest), ruote, scocca
-  const co = Math.cos(rot), si = Math.sin(rot), ox = zz * (Math.cos(phi) * 4 - Math.sin(phi) * 6), oy = zz * (Math.sin(phi) * 4 + Math.cos(phi) * 6);
-  c.globalAlpha = 0.3; c.setTransform(co * zz, si * zz, -si * zz, co * zz, sx + ox, sy + oy); c.drawImage(m.corpo.ombra, -m.corpo.NX / 2, -m.corpo.NY / 2); c.globalAlpha = 1;
-  for (const [lx, ly, dav] of m.ruote) pilaSu(c, m.ruota, sx + (co * lx - si * ly) * PXM * zz, sy + (si * lx + co * ly) * PXM * zz, rot + (dav ? sterzo : 0), zz);
-  pilaSu(c, m.corpo, sx, sy, rot, zz);
+function autoSu(c, m, sx, sy, rot, zz, sterzo, phi) {   // ombra, ruote, scocca
+  const co = Math.cos(rot), si = Math.sin(rot), s = zz * m.corpo.scala, ox = zz * (Math.cos(phi) * 4 - Math.sin(phi) * 6), oy = zz * KY * (Math.sin(phi) * 4 + Math.cos(phi) * 6);
+  c.globalAlpha = 0.3; c.imageSmoothingEnabled = true; c.setTransform(co * s, si * s * KY, -si * s, co * s * KY, sx + ox, sy + oy); c.drawImage(m.corpo.ombra, -m.corpo.NX / 2, -m.corpo.NY / 2); c.globalAlpha = 1; c.imageSmoothingEnabled = false;
+  for (const [lx, ly, dav] of m.ruote) pilaSu(c, m.ruota, sx + (co * lx - si * ly) * PXM * zz, sy + (si * lx + co * ly) * PXM * zz * KY, rot + (dav ? sterzo : 0), zz, phi);
+  pilaSu(c, m.corpo, sx, sy, rot, zz, phi);
 }
 function disegnaMondo(c, w, h) {
+  const VS = VISTE[opt.vista]; KY = VS[1]; KZ = VS[2];
   const zz = cam.z, phi = -cam.a - Math.PI / 2, co = Math.cos(phi), si = Math.sin(phi);
-  const sk = scosse > 0 ? Math.min(1, scosse / 0.3) * zz * 3 : 0, ax = w / 2 + (Math.random() - 0.5) * sk, ay = h * (h > w ? 0.66 : 0.6) + (Math.random() - 0.5) * sk;
-  const cx = cam.x * PXM, cy = cam.y * PXM, e = ax - zz * (co * cx - si * cy), f = ay - zz * (si * cx + co * cy);
+  const sk = scosse > 0 ? Math.min(1, scosse / 0.3) * zz * 3 : 0, ax = w / 2 + (Math.random() - 0.5) * sk, ay = h * ((h > w ? 0.66 : 0.6) + VS[4]) + (Math.random() - 0.5) * sk;
+  const cx = cam.x * PXM, cy = cam.y * PXM, e = ax - zz * (co * cx - si * cy), f = ay - zz * KY * (si * cx + co * cy);
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.fillStyle = '#3a8236'; c.fillRect(0, 0, w, h);
   c.imageSmoothingEnabled = false;
-  c.setTransform(zz * co, zz * si, -zz * si, zz * co, e, f);
-  const R = Math.hypot(Math.max(ax, w - ax), Math.max(ay, h - ay)) / zz + 4;   // il cerchio di mappa che contiene lo schermo
+  const suolo = su => c.setTransform(zz * co, zz * KY * si, -zz * si, zz * KY * co, e, f - su * zz * KZ);   // il piano della mappa, alzato di «su» punti
+  suolo(0);
+  const R = Math.hypot(Math.max(ax, w - ax), Math.max(ay, h - ay) / KY) / zz + 4;   // il cerchio di mappa che contiene lo schermo
   for (const t of V.tiles) { if (t.px > cx + R || t.px + TS < cx - R || t.py > cy + R || t.py + TS < cy - R) continue; c.drawImage(t.cv, t.px - 1, t.py - 1); }
   // i muri, alzati a strati
   c.lineJoin = 'round'; c.lineCap = 'round';
   for (const tipo in V.vieMuri) {
     const S = MURI[tipo], p = V.vieMuri[tipo]; c.lineWidth = 8; c.strokeStyle = S.fianco;
-    for (let k = 2; k < S.alt; k += 2) { c.setTransform(zz * co, zz * si, -zz * si, zz * co, e, f - k * zz); c.stroke(p); }
-    c.setTransform(zz * co, zz * si, -zz * si, zz * co, e, f - S.alt * zz); c.strokeStyle = S.top; c.stroke(p);
+    for (let k = 2; k < S.alt; k += 2) { suolo(k); c.stroke(p); }
+    suolo(S.alt); c.strokeStyle = S.top; c.stroke(p);
     if (S.tratti) { c.lineCap = 'butt'; c.strokeStyle = S.tratti; if (tipo === 'gomme') { c.setLineDash([3, 9]); c.lineWidth = 3; } else c.setLineDash([20, 20]); c.stroke(p); c.setLineDash([]); c.lineCap = 'round'; }
   }
   // oggetti e auto, dal più lontano al più vicino
-  const O = oggetti(), Rm = R / PXM + 3, lista = [car];
-  const SX = (x, y) => zz * (co * x - si * y) * PXM + e, SY = (x, y) => zz * (si * x + co * y) * PXM + f;
+  const O = oggetti(), Rm = R / PXM + 7, lista = [car];
+  const SX = (x, y) => zz * (co * x - si * y) * PXM + e, SY = (x, y) => zz * KY * (si * x + co * y) * PXM + f;
   for (const o of V.props) { const dx = o.x - cam.x, dy = o.y - cam.y; if (dx * dx + dy * dy > Rm * Rm) continue; o.sx = SX(o.x, o.y); o.sy = SY(o.x, o.y); lista.push(o); }
   car.sx = SX(car.x, car.y); car.sy = SY(car.x, car.y);
+  for (const b of V.edifici) { const dx = b.x + b.w / 2 - cam.x, dy = b.y + b.h / 2 - cam.y, rr = Rm + b.r; if (dx * dx + dy * dy > rr * rr) continue; b.sy = Math.max(SY(b.x, b.y), SY(b.x + b.w, b.y), SY(b.x, b.y + b.h), SY(b.x + b.w, b.y + b.h)); lista.push(b); }
+  const edificioSu = b => {   // una scatola: le pareti che guardano la telecamera (quelle a nord e a ovest prendono il sole), poi il tetto
+    const su = b.alt * PXM * zz * KZ, P = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]], N = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      if (si * N[i][0] + co * N[i][1] <= 0.01) continue;
+      const a = P[i], q = P[(i + 1) % 4], x0 = SX(a[0], a[1]), y0 = SY(a[0], a[1]), x1 = SX(q[0], q[1]), y1 = SY(q[0], q[1]);
+      c.fillStyle = b.pareti[i === 0 || i === 3 ? 0 : 1]; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x1, y1 - su - 1); c.lineTo(x0, y0 - su - 1); c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.16)'; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x1, y1 - su * 0.3); c.lineTo(x0, y0 - su * 0.3); c.fill();
+    }
+    suolo(b.alt * PXM); c.drawImage(b.cv, b.x * PXM, b.y * PXM);
+  };
   lista.sort((a, b) => a.sy - b.sy);
   for (const o of lista) {
-    if (o === car) autoSu(c, car.m, car.sx, car.sy, car.a + phi, zz, car.sterzoVis, phi);
-    else pilaSu(c, o.t === 'albero' ? O.alberi[o.k || 0] : O[o.t], o.sx, o.sy - (o.volo > 0 ? Math.sin(o.volo * 6.28) * 5 * zz : 0), o.a + phi, zz);
+    if (o.cv) edificioSu(o);
+    else if (o === car) autoSu(c, car.m, car.sx, car.sy, car.a + phi, zz, car.sterzoVis, phi);
+    else pilaSu(c, o.t === 'albero' ? O.alberi[o.k || 0] : O[o.t], o.sx, o.sy - (o.volo > 0 ? Math.sin(o.volo * 6.28) * 5 * zz * KZ : 0), o.a + phi, zz, phi);
   }
   // fumo, polvere, scintille
   c.setTransform(1, 0, 0, 1, 0, 0);
-  for (const p of fumo) { const r = p.r * PXM * zz, q = p.l / p.max; c.globalAlpha = p.a * (1 - q * q); c.drawImage(sbuffo(p.col), SX(p.x, p.y) - r, SY(p.x, p.y) - r - p.l * 9 * zz, r * 2, r * 2); }
+  for (const p of fumo) { const r = p.r * PXM * zz, q = p.l / p.max; c.globalAlpha = p.a * (1 - q * q); c.drawImage(sbuffo(p.col), SX(p.x, p.y) - r, SY(p.x, p.y) - r - p.l * 9 * zz * KZ, r * 2, r * 2); }
   c.globalAlpha = 1;
 }
 let zone = [];
@@ -19996,16 +20132,16 @@ function pannello(c, w, h, titolo, colT, righe, voci, sel) {   // un riquadro al
     txt(c, t, w / 2, y + Math.round((vh - M.hM) / 2), kFit(t, kM, pw - u * 14), on ? '#ffffff' : '#9fb0cc', 1, 1); zone.push({ x: px, y, w: pw, h: vh, f }); y += vh + u * 2; });
 }
 // il garage: l'auto che gira sulla pedana, le scelte, i record
-const VOCI = ['AUTO', 'COLORE', 'FUMO', 'PISTA', 'MODO', 'GAS', 'MUSICA'];
+const VOCI = ['AUTO', 'COLORE', 'FUMO', 'PISTA', 'MODO', 'GAS', 'VISUALE', 'MUSICA'], V_VISTA = 6;
 let gSel = 0, pausaSel = 0, fineSel = 0, gFumo = [];
-const valore = i => [AUTO[opt.auto].nome, COLORI[opt.colori[opt.auto]][0], FUMI[opt.fumo][0], PISTE[opt.pista].nome, opt.libera ? 'PROVA LIBERA' : 'A PUNTI', opt.gasAuto ? 'AUTOMATICO' : 'TASTO A', opt.mus ? 'SI' : 'NO'][i];
+const valore = i => [AUTO[opt.auto].nome, COLORI[opt.colori[opt.auto]][0], FUMI[opt.fumo][0], PISTE[opt.pista].nome, opt.libera ? 'PROVA LIBERA' : 'A PUNTI', opt.gasAuto ? 'AUTOMATICO' : 'TASTO A', VISTE[opt.vista][0], opt.mus ? 'SI' : 'NO'][i];
 function cambia(i, d) {
   const giro = (v, n) => (v + d + n) % n;
   if (i === 0) opt.auto = giro(opt.auto, AUTO.length); else if (i === 1) opt.colori[opt.auto] = giro(opt.colori[opt.auto], COLORI.length); else if (i === 2) opt.fumo = giro(opt.fumo, FUMI.length);
-  else if (i === 3) opt.pista = giro(opt.pista, PISTE.length); else if (i === 4) opt.libera = opt.libera ? 0 : 1; else if (i === 5) opt.gasAuto = opt.gasAuto ? 0 : 1; else { opt.mus = opt.mus ? 0 : 1; if (!opt.mus) musicaFerma(); }
+  else if (i === 3) opt.pista = giro(opt.pista, PISTE.length); else if (i === 4) opt.libera = opt.libera ? 0 : 1; else if (i === 5) opt.gasAuto = opt.gasAuto ? 0 : 1; else if (i === V_VISTA) opt.vista = giro(opt.vista, VISTE.length); else { opt.mus = opt.mus ? 0 : 1; if (!opt.mus) musicaFerma(); }
   suoni.menu(); salvaLS('dr_opt', opt);
 }
-const aiuto = i => i === 0 ? 'SINISTRA E DESTRA PER CAMBIARE' : i === 1 ? 'OGNI AUTO RICORDA IL SUO COLORE' : i === 3 ? PISTE[opt.pista].sotto : i === 4 ? (opt.libera ? 'SENZA TEMPO E SENZA RECORD, PER PROVARE' : 'FAI PIÙ PUNTI CHE PUOI') : i === 5 ? (opt.gasAuto ? 'ACCELERA DA SOLA: A O B FRENO A MANO' : 'A ACCELERA, B FRENO A MANO') : i === 2 ? 'IL COLORE DEL FUMO DELLE GOMME' : 'LEVA: STERZO. INDIETRO: FRENO E RETRO';
+const aiuto = i => i === 0 ? 'SINISTRA E DESTRA PER CAMBIARE' : i === 1 ? 'OGNI AUTO RICORDA IL SUO COLORE' : i === 3 ? PISTE[opt.pista].sotto : i === 4 ? (opt.libera ? 'SENZA TEMPO E SENZA RECORD, PER PROVARE' : 'FAI PIÙ PUNTI CHE PUOI') : i === 5 ? (opt.gasAuto ? 'ACCELERA DA SOLA: A O B FRENO A MANO' : 'A ACCELERA, B FRENO A MANO') : i === 2 ? 'IL COLORE DEL FUMO DELLE GOMME' : i === V_VISTA ? ['DRITTA DALL\'ALTO, COME UNA MAPPA', 'UN PO\' INCLINATA, DA DIETRO L\'AUTO', 'PIÙ BASSA: L\'AUTO SI VEDE DI PIÙ'][opt.vista] : 'LEVA: STERZO. INDIETRO: FRENO E RETRO';
 function parti() { suoni.via(); if (V && V.def === PISTE[opt.pista]) nuovaCorsa(); else { stato = 'prep'; stT = 0; daFare = 2; } }
 function alGarage() { stato = 'garage'; stT = 0; paused = false; gSel = 0; suoni.menu(); }
 function disegnaGarage(c, w, h) {
@@ -20018,16 +20154,28 @@ function disegnaGarage(c, w, h) {
   let y = Math.round(h * (largo ? 0.05 : 0.03)); const kt = kFit('PIXEL DRIFT', Math.round(kB * 1.4), cw * 0.86);
   txt(c, 'PIXEL', cx - 3 * kt, y, kt, '#ffffff', 2, 1); txt(c, 'DRIFT', cx + 3 * kt, y, kt, '#ffd23f', 0, 1); y += kt * 7 + u * 3;
   const sw = 65 * kt, sq = Math.max(2, Math.round(sw / 26)); for (let i = 0; i < 26; i++) { c.fillStyle = i % 2 ? '#ececec' : '#d8443c'; c.fillRect(cx - Math.round(sw / 2) + i * sq, y, sq, u * 2); } y += u * 6;
-  // la pedana e l'auto
-  const pr = Math.round(Math.min(cw * 0.36, h * (largo ? 0.27 : 0.145))), py = y + pr;
-  c.fillStyle = '#2c313d'; c.beginPath(); c.arc(cx, py, pr, 0, 7); c.fill(); c.fillStyle = '#353b49'; c.beginPath(); c.arc(cx, py, pr - u * 2, 0, 7); c.fill();
-  c.strokeStyle = '#464d5e'; c.lineWidth = u; for (let k = 0; k < 12; k++) { const a = time * 0.7 + k * Math.PI / 6; c.beginPath(); c.moveTo(cx + Math.cos(a) * pr * 0.82, py + Math.sin(a) * pr * 0.82); c.lineTo(cx + Math.cos(a) * pr * 0.94, py + Math.sin(a) * pr * 0.94); c.stroke(); }
-  const mod = modelloAuto(opt.auto, opt.colori[opt.auto]), zt = Math.max(2, Math.floor(pr * 1.62 / mod.corpo.NX)), rot = time * 0.7;
+  // la pedana e l'auto, di tre quarti; sulla riga VISUALE, invece, con l'inclinazione scelta per la pista
+  // Quanto posto serve sotto: se lo schermo è corto prima si stringono le righe delle scelte, poi si rimpicciolisce la pedana.
+  const sottoAuto = (M.hM + u * 2) + (M.hS + u * 4) + (M.hS + u * 9), sottoScelte = u * 5 + (M.hS + u * 4) + (M.hS + u * 3) + (M.hS + u * 5) + (M.hM + u * 8);
+  const prMax = Math.min(cw * 0.4, h * (largo ? 0.33 : 0.185)), pedana = r => r * 1.46 + Math.max(u * 2, r * 0.05) + u * 4, libero = h - m - y;
+  const serve = (r, pad) => largo ? Math.max(pedana(r) + sottoAuto, h * 0.07 - y + (M.hM + pad) * VOCI.length + sottoScelte) : pedana(r) + sottoAuto + (M.hM + pad) * VOCI.length + sottoScelte;
+  let pad = u * 4, pr0 = prMax;
+  while (pad > u * 2 && serve(pr0, pad) > libero) pad -= u;
+  while (pr0 > prMax * 0.62 && serve(pr0, pad) > libero) pr0 *= 0.96;
+  if (serve(pr0, pad) > libero) pad = u;
+  while (pr0 > prMax * 0.45 && serve(pr0, pad) > libero) pr0 *= 0.96;
+  pr0 = Math.round(pr0); const py = y + Math.round(pr0 * 0.86), sp = Math.max(u * 2, Math.round(pr0 * 0.05));
+  if (gSel === V_VISTA) { KY = VISTE[opt.vista][1]; KZ = VISTE[opt.vista][2]; } else { KY = 0.6; KZ = 0.84; }
+  const pr = Math.round(pr0 * Math.min(1, 0.6 / KY)), el = (dy, r) => { c.beginPath(); c.ellipse(cx, py + dy, r, r * KY, 0, 0, 7); c.fill(); };
+  c.fillStyle = '#181b23'; el(sp, pr); c.fillRect(cx - pr, py, pr * 2, sp); c.fillStyle = '#2c313d'; el(0, pr); c.fillStyle = '#353b49'; el(0, pr - u * 2);
+  c.strokeStyle = '#464d5e'; c.lineWidth = u; for (let k = 0; k < 12; k++) { const a = time * 0.7 + k * Math.PI / 6; c.beginPath(); c.moveTo(cx + Math.cos(a) * pr * 0.82, py + Math.sin(a) * pr * 0.82 * KY); c.lineTo(cx + Math.cos(a) * pr * 0.94, py + Math.sin(a) * pr * 0.94 * KY); c.stroke(); }
+  const mod = modelloAuto(opt.auto, opt.colori[opt.auto]), zt = pr * 1.66 / (mod.corpo.NX * mod.corpo.scala), rot = time * 0.7;
   c.imageSmoothingEnabled = false;
-  autoSu(c, mod, cx, py + zt * 4, rot, zt, Math.sin(time * 1.3) * 0.45, 0);
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  for (const p of gFumo) { const r = p.r * zt * PXM, q = p.l / p.max; c.globalAlpha = 0.5 * (1 - q * q); c.drawImage(sbuffo(FUMI[opt.fumo][1]), cx + p.x * zt * PXM - r, py + zt * 4 + p.y * zt * PXM - r - p.l * 14 * zt, r * 2, r * 2); }
-  c.globalAlpha = 1; y = py + pr + u * 4;
+  const sbuffi = dietro => { c.setTransform(1, 0, 0, 1, 0, 0);   // il fumo che nasce dietro l'auto va disegnato prima dell'auto, l'altro dopo
+    for (const p of gFumo) { if ((p.y < 0) !== dietro) continue; const r = p.r * zt * PXM, q = p.l / p.max; c.globalAlpha = 0.5 * (1 - q * q); c.drawImage(sbuffo(FUMI[opt.fumo][1]), cx + p.x * zt * PXM - r, py + p.y * zt * PXM * KY - r - p.l * 12 * zt * KZ, r * 2, r * 2); }
+    c.globalAlpha = 1; };
+  sbuffi(true); autoSu(c, mod, cx, py, rot, zt, Math.sin(time * 1.3) * 0.45, 0); sbuffi(false);
+  y = py + Math.round(pr0 * 0.6) + sp + u * 4;
   txt(c, P.nome, cx, y, kFit(P.nome, kM, cw * 0.9), '#ffffff', 1, 1); y += M.hM + u * 2;
   txt(c, P.sotto, cx, y, kFit(P.sotto, kS, cw - m * 2), '#9fb0cc', 1, 1); y += M.hS + u * 4;
   ['POTENZA', 'AGILITÀ', 'ANGOLO'].forEach((l, i) => { const x = cx + (i - 1) * Math.round(cw * 0.31); txt(c, l, x, y, kS, '#c9d6ee', 1, 1);
@@ -20035,7 +20183,7 @@ function disegnaGarage(c, w, h) {
   y += M.hS + u * 9;
   // le scelte
   if (largo) y = Math.round(h * 0.07);
-  const bw = Math.min(rw - m * 2, Math.round(M.S * 0.94)), bx = rx + Math.round((rw - bw) / 2), rh = M.hM + u * 4, bh = rh * VOCI.length + u * 2, rcx = rx + rw / 2;
+  const bw = Math.min(rw - m * 2, Math.round(M.S * 0.94)), bx = rx + Math.round((rw - bw) / 2), rh = M.hM + pad, bh = rh * VOCI.length + u * 2, rcx = rx + rw / 2;
   riquadro(c, bx, y, bw, bh, '#4a69bd', u);
   VOCI.forEach((l, i) => {
     const yy = y + u + i * rh, on = gSel === i, ty = yy + Math.round((rh - M.hM) / 2), v = valore(i), mostra = on ? '< ' + v + ' >' : v, kv = kFit(mostra, kM, bw - u * 10 - (l.length * 6 + 3) * kM);
@@ -20062,9 +20210,9 @@ function disegnaGarage(c, w, h) {
   if (y + kg * 18 < h - m) guida.forEach((r, i) => txt(c, r, rcx, y + i * kg * 10, kg, '#7f8aa3', 1, 1));
   if (stato === 'prep') { c.fillStyle = 'rgba(6,8,12,0.72)'; c.fillRect(0, 0, w, h); txt(c, 'PREPARO LA PISTA...', w / 2, Math.round(h * 0.46), kFit('PREPARO LA PISTA...', kM, w * 0.9), '#ffd23f', 1, 1); }
 }
-function garageFumo(dt) {   // sulla pedana, qualche sbuffo dalle ruote dietro, per vedere il colore scelto
+function garageFumo(dt) {   // sulla pedana, mentre si sceglie il fumo, qualche sbuffo dalle ruote dietro per vederne il colore (altrimenti l'auto resta pulita, in bella vista)
   const m = modelloAuto(opt.auto, opt.colori[opt.auto]), rot = time * 0.7;
-  if (Math.random() < dt * 9) { const [lx, ly] = m.ruote[Math.random() < 0.5 ? 0 : 1], co = Math.cos(rot), si = Math.sin(rot); gFumo.push({ x: co * lx - si * ly, y: si * lx + co * ly, r: 0.25, l: 0, max: 0.9 + Math.random() * 0.5 }); }
+  if (gSel === 2 && Math.random() < dt * 9) { const [lx, ly] = m.ruote[Math.random() < 0.5 ? 0 : 1], co = Math.cos(rot), si = Math.sin(rot); gFumo.push({ x: co * lx - si * ly, y: si * lx + co * ly, r: 0.25, l: 0, max: 0.9 + Math.random() * 0.5 }); }
   for (const p of gFumo) { p.l += dt; p.r += dt * 0.9; } if (gFumo.length && gFumo[0].l >= gFumo[0].max) gFumo.shift();
 }
 const pausaOk = () => { if (pausaSel === 0) { paused = false; tone(880, 0.05); } else if (pausaSel === 1) nuovaCorsa(); else alGarage(); };
@@ -20126,7 +20274,8 @@ const gioco = {
   }
 };
 if (window.__DR_DEBUG) window.__dr = {
-  gioco, opt, rec, AUTO, PISTE, COLORI, FUMI, passoAuto, costruisci, muroVicino, fondoIn, modelloAuto, oggetti, cam, MUS, percorso, nuovaCorsa, parti, alGarage, fine,
+  gioco, opt, rec, AUTO, PISTE, COLORI, FUMI, VISTE, passoAuto, costruisci, muroVicino, fondoIn, modelloAuto, oggetti, cam, MUS, percorso, nuovaCorsa, parti, alGarage, fine, autoSu, pilaSu, scolpisci, dipingi, FORME,
+  inclina(ky, kz) { KY = ky; KZ = kz; }, set gSel(v) { gSel = v; },
   get stato() { return stato; }, set stato(v) { stato = v; }, get paused() { return paused; }, get V() { return V; }, get car() { return car; }, get G() { return G; }, get fumo() { return fumo; }, get zone() { return zone; }, get msg() { return msg; },
   set pilota(f) { pilota = f; }, get pilota() { return pilota; },
   avanti(n) { for (let i = 0; i < n; i++) gioco.update(1 / 60); return stato; }
